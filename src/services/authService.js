@@ -83,7 +83,6 @@ class AuthService {
         const params = new URLSearchParams({
             client_key: config.TIKTOK_CLIENT_KEY,
             response_type: "code",
-            state,
             scope: "video.upload,video.publish,user.info.basic",
             redirect_uri: config.TIKTOK_REDIRECT_URI,
             state,
@@ -160,6 +159,7 @@ class AuthService {
             redirect_uri: config.INSTAGRAM_REDIRECT_URI,
             scope: "instagram_basic,instagram_content_publish,pages_read_engagement,pages_show_list",
             response_type: "code",
+            state,
         });
         return `https://www.facebook.com/v18.0/dialog/oauth?${params.toString()}`;
     }

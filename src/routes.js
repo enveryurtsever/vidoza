@@ -30,6 +30,9 @@ const LOGIN_MAX_ATTEMPTS = 10;
 function loginRateLimit(req, res, next) {
   const now = Date.now();
   const ip = req.ip || req.socket.remoteAddress || "unknown";
+  for (const [key, value] of loginAttempts) {
+    if (now - value.startedAt >= LOGIN_WINDOW_MS) loginAttempts.delete(key);
+  }
   let entry = loginAttempts.get(ip);
   if (!entry || now - entry.startedAt >= LOGIN_WINDOW_MS) {
     entry = { startedAt: now, count: 0 };
@@ -85,6 +88,7 @@ router.get("/login", (req, res) => {
 router.post("/login", loginRateLimit, (req, res) => {
   const { username, password } = req.body;
   if (username === config.DASHBOARD_USERNAME && password === config.DASHBOARD_PASSWORD) {
+    loginAttempts.delete(req.ip || req.socket.remoteAddress || "unknown");
     return req.session.regenerate(err => {
       if (err) return res.status(500).render("login", { error: "Unable to create a secure session. Please try again." });
       req.session.loggedIn = true;

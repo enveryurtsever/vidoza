@@ -2,6 +2,13 @@ const express = require("express");
 const session = require("express-session");
 const path = require("path");
 const config = require("./src/config");
+
+if (!config.SESSION_SECRET || config.SESSION_SECRET.length < 32) {
+  throw new Error(`SESSION_SECRET must be configured with at least 32 characters. Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`);
+}
+if (!config.DASHBOARD_USERNAME || !config.DASHBOARD_PASSWORD || config.DASHBOARD_PASSWORD.length < 12 || config.DASHBOARD_PASSWORD === "admin123") {
+  throw new Error("Set DASHBOARD_USERNAME and a unique DASHBOARD_PASSWORD of at least 12 characters before starting Vidoza.");
+}
 const { initDb } = require("./src/database");
 const routes = require("./src/routes");
 
@@ -17,6 +24,7 @@ if (fs.existsSync(tempDir)) {
 fs.mkdirSync(tempDir, { recursive: true });
 
 const app = express();
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 
 // Middleware
 app.set("view engine", "ejs");
@@ -38,6 +46,7 @@ app.use(
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
+      path: "/",
     },
   })
 );

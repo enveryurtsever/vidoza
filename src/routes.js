@@ -1,4 +1,5 @@
 const express = require("express");
+const { randomBytes, timingSafeEqual } = require("crypto");
 const path = require("path");
 const fs = require("fs");
 const config = require("./config");
@@ -22,6 +23,46 @@ const OUTRO_DIR = path.join(config.BASE_DIR, "outro");
 
 const router = express.Router();
 
+const loginAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+
+function loginRateLimit(req, res, next) {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  let entry = loginAttempts.get(ip);
+  if (!entry || now - entry.startedAt >= LOGIN_WINDOW_MS) {
+    entry = { startedAt: now, count: 0 };
+    loginAttempts.set(ip, entry);
+  }
+  if (entry.count >= LOGIN_MAX_ATTEMPTS) {
+    const retryAfter = Math.ceil((LOGIN_WINDOW_MS - (now - entry.startedAt)) / 1000);
+    res.set("Retry-After", String(retryAfter));
+    return res.status(429).render("login", { error: "Too many login attempts. Please try again later." });
+  }
+  entry.count += 1;
+  next();
+}
+
+function beginOAuth(req, res, provider, urlFactory) {
+  req.session.oauthStates = req.session.oauthStates || {};
+  const state = randomBytes(32).toString("hex");
+  req.session.oauthStates[provider] = state;
+  req.session.save(err => {
+    if (err) return res.status(500).send("Could not start OAuth flow.");
+    res.redirect(urlFactory(state));
+  });
+}
+
+function consumeOAuthState(req, provider, suppliedState) {
+  const expected = req.session.oauthStates && req.session.oauthStates[provider];
+  if (req.session.oauthStates) delete req.session.oauthStates[provider];
+  if (typeof expected !== "string" || typeof suppliedState !== "string") return false;
+  const expectedBytes = Buffer.from(expected);
+  const suppliedBytes = Buffer.from(suppliedState);
+  return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
+}
+
 // ── Telegram bildirim yardımcısı ──
 
 // Auth middleware
@@ -41,11 +82,17 @@ router.get("/login", (req, res) => {
   res.render("login", { error: null });
 });
 
-router.post("/login", (req, res) => {
+router.post("/login", loginRateLimit, (req, res) => {
   const { username, password } = req.body;
   if (username === config.DASHBOARD_USERNAME && password === config.DASHBOARD_PASSWORD) {
-    req.session.loggedIn = true;
-    return res.redirect("/");
+    return req.session.regenerate(err => {
+      if (err) return res.status(500).render("login", { error: "Unable to create a secure session. Please try again." });
+      req.session.loggedIn = true;
+      req.session.save(saveErr => {
+        if (saveErr) return res.status(500).render("login", { error: "Unable to create a secure session. Please try again." });
+        res.redirect("/");
+      });
+    });
   }
   res.render("login", { error: "Invalid username or password" });
 });
@@ -381,10 +428,13 @@ router.get("/settings", requireLogin, (req, res) => {
 // ── OAuth Routes ──
 
 router.get("/auth/youtube", requireLogin, (req, res) => {
-  res.redirect(authService.getYouTubeAuthUrl());
+  beginOAuth(req, res, "youtube", state => authService.getYouTubeAuthUrl(state));
 });
 
 router.get("/auth/youtube/callback", requireLogin, async (req, res) => {
+  if (!consumeOAuthState(req, "youtube", req.query.state)) {
+    return res.redirect("/settings?error=Invalid+or+expired+OAuth+state");
+  }
   try {
     await authService.handleYouTubeCallback(req.query.code);
     res.redirect("/settings?message=YouTube account connected successfully");
@@ -396,10 +446,13 @@ router.get("/auth/youtube/callback", requireLogin, async (req, res) => {
 
 
 router.get("/auth/tiktok", requireLogin, (req, res) => {
-  res.redirect(authService.getTikTokAuthUrl());
+  beginOAuth(req, res, "tiktok", state => authService.getTikTokAuthUrl(state));
 });
 
 router.get("/auth/tiktok/callback", requireLogin, async (req, res) => {
+  if (!consumeOAuthState(req, "tiktok", req.query.state)) {
+    return res.redirect("/settings?error=Invalid+or+expired+OAuth+state");
+  }
   try {
     await authService.handleTikTokCallback(req.query.code);
     res.redirect("/settings?message=TikTok account connected successfully");
@@ -410,10 +463,13 @@ router.get("/auth/tiktok/callback", requireLogin, async (req, res) => {
 });
 
 router.get("/auth/instagram", requireLogin, (req, res) => {
-  res.redirect(authService.getInstagramAuthUrl());
+  beginOAuth(req, res, "instagram", state => authService.getInstagramAuthUrl(state));
 });
 
 router.get("/auth/instagram/callback", requireLogin, async (req, res) => {
+  if (!consumeOAuthState(req, "instagram", req.query.state)) {
+    return res.redirect("/settings?error=Invalid+or+expired+OAuth+state");
+  }
   try {
     await authService.handleInstagramCallback(req.query.code);
     res.redirect("/settings?message=Instagram account(s) connected successfully");

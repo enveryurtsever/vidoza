@@ -14,12 +14,13 @@ class AuthService {
         );
     }
 
-    getYouTubeAuthUrl() {
+    getYouTubeAuthUrl(state) {
         const oauth2Client = this.getYouTubeOAuth2Client();
         return oauth2Client.generateAuthUrl({
             access_type: "offline",
             scope: ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
             prompt: "consent",
+            state,
         });
     }
 
@@ -78,13 +79,14 @@ class AuthService {
 
     // ── TikTok ──
 
-    getTikTokAuthUrl() {
+    getTikTokAuthUrl(state) {
         const params = new URLSearchParams({
             client_key: config.TIKTOK_CLIENT_KEY,
             response_type: "code",
+            state,
             scope: "video.upload,video.publish,user.info.basic",
             redirect_uri: config.TIKTOK_REDIRECT_URI,
-            state: "autoshorts",
+            state,
         });
         return `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`;
     }
@@ -152,7 +154,7 @@ class AuthService {
     // Note: Instagram requires a multi-step flow or uses the Facebook Login.
     // This is a simplified version for IG Graph API.
 
-    getInstagramAuthUrl() {
+    getInstagramAuthUrl(state) {
         const params = new URLSearchParams({
             client_id: config.INSTAGRAM_CLIENT_ID || config.FACEBOOK_APP_ID,
             redirect_uri: config.INSTAGRAM_REDIRECT_URI,
